@@ -396,7 +396,7 @@ footer.site img{width:64px;height:64px;border-radius:50%;object-fit:cover;margin
 "use strict";
 /* إعدادات مزامنة Firebase — مشروع tabarak-lab (مضمّنة في الملف النهائي الجاهز للرفع) */
 var FIREBASE_CONFIG = {"apiKey":"AIzaSyBsmQi5HUC40-OAbc_umIMFkds_OPpJEkA","authDomain":"tabarak-lab.firebaseapp.com","projectId":"tabarak-lab","storageBucket":"tabarak-lab.firebasestorage.app","messagingSenderId":"886540009080","appId":"1:886540009080:web:a5af5f11a2d457f6a0778d"}; /*TABARAK_CONFIG*/
-var MANAGER_EMAIL = "marco1992x@gmail.com"; /*TABARAK_MANAGER*/ var TECHNICIAN_EMAIL = "marco1992x+technician@gmail.com";
+var MANAGER_EMAIL = "marco1992x+manager2@gmail.com"; /*TABARAK_MANAGER*/ var TECHNICIAN_EMAIL = "marco1992x+technician2@gmail.com"; var GOOGLE_MANAGER_EMAIL = "marco1992x@gmail.com";
 
 var DEFAULT_SETTINGS = {
   labName:"معمل تبارك للتحاليل الطبية", director:"دكتورة أسماء وجيه أحمد",
@@ -1820,9 +1820,9 @@ function loadCatalogAndSettings(){
   },function(err){ setSync(false,bookingErrorReason(err)); });
 }
 function isManager(){
-  return !!(state.user&&MANAGER_EMAIL&&state.user.email===MANAGER_EMAIL);
+  return !!(state.user&&(state.user.email===MANAGER_EMAIL||state.user.email===GOOGLE_MANAGER_EMAIL));
 }
-function isAuthorized(){ return !!(state.user&&(state.user.email===MANAGER_EMAIL||state.user.email===TECHNICIAN_EMAIL)); }
+function isAuthorized(){ return !!(state.user&&(state.user.email===MANAGER_EMAIL||state.user.email===GOOGLE_MANAGER_EMAIL||state.user.email===TECHNICIAN_EMAIL)); }
 function actorName(){ return isManager()?"مديرة المعمل":"الفني"; }
 function logActivity(action,details){
   if(!state.db||!state.user) return;
@@ -1836,7 +1836,7 @@ function logActivity(action,details){
 function watchAuth(){
   if(!state.auth) return;
   state.auth.onAuthStateChanged(function(user){
-    if(user&&user.email!==MANAGER_EMAIL&&user.email!==TECHNICIAN_EMAIL){ state.auth.signOut(); state.user=null; toast("الحساب ده مش مصرّح له بدخول الإدارة"); render(); return; }
+    if(user&&user.email!==MANAGER_EMAIL&&user.email!==GOOGLE_MANAGER_EMAIL&&user.email!==TECHNICIAN_EMAIL){ state.auth.signOut(); state.user=null; toast("الحساب ده مش مصرّح له بدخول الإدارة"); render(); return; }
     state.user=user;
     if(user){ watchBookings(); watchBookingErrors(); }
     else {
@@ -1928,35 +1928,32 @@ function renderLogin(area){
     '<h2 style="font-size:20px;margin-top:12px">'+esc(state.settings.labName)+'</h2>'+
     '<p style="font-weight:600;color:var(--accent-2);margin:2px 0">'+esc(state.settings.director)+'</p>'+
     '<p style="font-weight:700;margin-top:14px">دخول الإدارة</p>'+
-    '<p style="color:var(--dim);font-size:14px;margin:4px 0 0">ادخل بإيميل وباسورد الإدارة — للمديرة (إدارة كاملة) أو الفني (حجوزات وعينات ونتائج).</p>'+
+    '<p style="color:var(--dim);font-size:14px;margin:4px 0 0">ادخل بكودك — كود المديرة للإدارة الكاملة، وكود الفني للحجوزات والعينات والنتائج.</p>'+
     '<div style="text-align:start;margin-top:18px">'+
-    '<label class="fl"><span>الإيميل</span><input class="field" id="loginEmail" type="email" autocomplete="username" placeholder="manager@example.com" style="direction:ltr;text-align:left"></label>'+
-    '<label class="fl"><span>كلمة السر</span><input class="field" id="loginPass" type="password" autocomplete="current-password" placeholder="••••••••"></label></div>'+
+    '<label class="fl"><span>الكود</span><input class="field" id="loginCode" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••" style="direction:ltr;text-align:center;font-size:22px;letter-spacing:4px"></label></div>'+
     '<div id="loginMsg"></div>'+
     '<button type="button" class="btn btn-primary" id="loginBtn" style="width:100%;padding:14px;font-size:17px">'+icon("key")+'دخول لوحة الإدارة</button>'+
-    '<button type="button" class="btn btn-ghost btn-sm" id="resetPass" style="width:100%;margin-top:8px">نسيت كلمة السر؟ ابعت رابط تغييرها على الإيميل</button>'+'<button type="button" class="btn btn-primary" id="googleLogin" style="width:100%;margin-top:12px">الدخول بجوجل — للمديرة</button></div>';
+'<button type="button" class="btn btn-primary" id="googleLogin" style="width:100%;margin-top:12px">الدخول بجوجل — للمديرة</button></div>';
   function doLogin(){
-    var email=$("loginEmail").value.trim(), pass=$("loginPass").value;
-    if(!email||!pass){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب الإيميل وكلمة السر.</div>'; return; }
+    var code=$("loginCode").value.trim();
+    if(!code){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب الكود.</div>'; return; }
     var btn=$("loginBtn"); btn.disabled=true; btn.textContent="جاري الدخول…";
-    state.auth.signInWithEmailAndPassword(email,pass).then(function(){
+    crypto.subtle.digest("SHA-256",new TextEncoder().encode("tabarak-lab-v1:"+code)).then(function(buf){
+      var hex=Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
+      var pass=hex.slice(0,32)+"Aa1!";
+      return state.auth.signInWithEmailAndPassword(MANAGER_EMAIL,pass).catch(function(){
+        return state.auth.signInWithEmailAndPassword(TECHNICIAN_EMAIL,pass);
+      });
+    }).then(function(){
       toast("مرحباً — "+actorName());
-    }).catch(function(err){
+    }).catch(function(){
       btn.disabled=false; btn.innerHTML=icon("key")+"دخول لوحة الإدارة";
-      $("loginMsg").innerHTML='<div class="note note-warn">الدخول منفعش — اتأكد من الإيميل وكلمة السر. ('+esc(err.code||err.message||err)+")</div>";
+      $("loginMsg").innerHTML='<div class="note note-warn">الكود غلط — اتأكد وحاول تاني.</div>';
     });
   }
   $("loginBtn").addEventListener("click",doLogin);
-  $("loginPass").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
-  $("googleLogin").addEventListener("click",function(){ var provider=new firebase.auth.GoogleAuthProvider(); provider.setCustomParameters({prompt:"select_account"}); state.auth.signInWithPopup(provider).then(function(){ toast("مرحباً — "+actorName()); }).catch(function(err){ $("loginMsg").innerHTML='<div class="note note-warn">الدخول بجوجل منفعش — جرّب تاني. ('+esc((err&&err.code)||"")+ ')</div>'; }); }); $("resetPass").addEventListener("click",function(){
-    var email=$("loginEmail").value.trim();
-    if(!email){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب إيميل الإدارة الأول وبعدين اضغط نسيت كلمة السر.</div>'; return; }
-    state.auth.sendPasswordResetEmail(email).then(function(){
-      $("loginMsg").innerHTML='<div class="note note-ok">اتبعت رابط تغيير كلمة السر على '+esc(email)+" — افتحه من الإيميل واعمل كلمة سر جديدة.</div>";
-    }).catch(function(err){
-      $("loginMsg").innerHTML='<div class="note note-warn">رابط تغيير كلمة السر متبعتش ('+esc(err.code||err.message||err)+"). اتأكد من الإيميل.</div>";
-    });
-  });
+  $("loginCode").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
+  $("googleLogin").addEventListener("click",function(){ var provider=new firebase.auth.GoogleAuthProvider(); provider.setCustomParameters({prompt:"select_account"}); state.auth.signInWithPopup(provider).then(function(){ toast("مرحباً — "+actorName()); }).catch(function(err){ $("loginMsg").innerHTML='<div class="note note-warn">الدخول بجوجل منفعش — جرّب تاني. ('+esc((err&&err.code)||"")+ ')</div>'; }); });
 }
 function adminTabs(){
   var newCount=state.bookings.filter(function(b){return (b.status||"جديد")==="جديد";}).length;
@@ -2497,10 +2494,10 @@ var RULES_TEXT = [
 "service cloud.firestore {",
 "  match /databases/{database}/documents {",
 "    function isManager() {",
-"      return request.auth != null && request.auth.token.email == '"+MANAGER_EMAIL+"';",
+"      return request.auth != null && (request.auth.token.email == '"+MANAGER_EMAIL+"' || request.auth.token.email == '"+GOOGLE_MANAGER_EMAIL+"');",
 "    }",
 "    function isStaff() {",
-"      return request.auth != null && (request.auth.token.email == '"+MANAGER_EMAIL+"' || request.auth.token.email == '"+TECHNICIAN_EMAIL+"');",
+"      return request.auth != null && (request.auth.token.email == '"+MANAGER_EMAIL+"' || request.auth.token.email == '"+GOOGLE_MANAGER_EMAIL+"' || request.auth.token.email == '"+TECHNICIAN_EMAIL+"');",
 "    }",
 "    match /bookings/{code} {",
 "      allow get: if true;",
