@@ -68,7 +68,7 @@ nav.desk button.admin-btn:hover{background:var(--accent-dark);color:#fff}
 #mHomeBtn{border:1px solid var(--border);background:#fff;color:var(--navy)}
 #mHomeBtn.on{border-color:var(--accent);background:var(--surface-alt);color:var(--accent)}
 #mAdminBtn{border:1px solid var(--accent);background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff}
-main{padding:16px 0 128px}
+main{padding:16px 0 168px} @media(max-width:639px){.back-row{display:none}}
 @media(min-width:640px){main{padding-bottom:64px}}
 .back-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px;animation:rise .4s ease-out both}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:12px 22px;min-height:48px;font-weight:600;text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s}
@@ -1923,8 +1923,8 @@ function renderAdmin(){
   renderDashboard(area);
 }
 function renderLogin(area){
-  area.innerHTML='<div class="card view" style="padding:26px;max-width:448px;margin:0 auto;text-align:center">'+
-    '<img src="'+LOGO_SRC+'" alt="لوجو '+esc(state.settings.labName)+'" style="width:112px;height:112px;border-radius:50%;object-fit:cover;margin:0 auto;display:block;box-shadow:var(--shadow)">'+
+  area.innerHTML='<div class="card view" style="padding:20px;max-width:448px;margin:0 auto 24px;text-align:center">'+
+    '<img src="'+LOGO_SRC+'" alt="لوجو '+esc(state.settings.labName)+'" style="width:76px;height:76px;border-radius:50%;object-fit:cover;margin:0 auto;display:block;box-shadow:var(--shadow)">'+
     '<h2 style="font-size:20px;margin-top:12px">'+esc(state.settings.labName)+'</h2>'+
     '<p style="font-weight:600;color:var(--accent-2);margin:2px 0">'+esc(state.settings.director)+'</p>'+
     '<p style="font-weight:700;margin-top:14px">دخول الإدارة</p>'+
