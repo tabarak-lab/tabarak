@@ -1932,7 +1932,7 @@ function renderLogin(area){
     '<label class="fl"><span>كلمة السر</span><input class="field" id="loginPass" type="password" autocomplete="current-password" placeholder="••••••••"></label></div>'+
     '<div id="loginMsg"></div>'+
     '<button type="button" class="btn btn-primary" id="loginBtn" style="width:100%;padding:14px;font-size:17px">'+icon("key")+'دخول لوحة الإدارة</button>'+
-    '<button type="button" class="btn btn-ghost btn-sm" id="resetPass" style="width:100%;margin-top:8px">نسيت كلمة السر؟ ابعت رابط تغييرها على الإيميل</button></div>';
+    '<button type="button" class="btn btn-ghost btn-sm" id="resetPass" style="width:100%;margin-top:8px">نسيت كلمة السر؟ ابعت رابط تغييرها على الإيميل</button>'+'<button type="button" class="btn btn-primary" id="googleLogin" style="width:100%;margin-top:12px">الدخول بجوجل — للمديرة</button></div>';
   function doLogin(){
     var email=$("loginEmail").value.trim(), pass=$("loginPass").value;
     if(!email||!pass){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب الإيميل وكلمة السر.</div>'; return; }
@@ -1946,7 +1946,7 @@ function renderLogin(area){
   }
   $("loginBtn").addEventListener("click",doLogin);
   $("loginPass").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
-  $("resetPass").addEventListener("click",function(){
+  $("googleLogin").addEventListener("click",function(){ var provider=new firebase.auth.GoogleAuthProvider(); provider.setCustomParameters({prompt:"select_account"}); state.auth.signInWithPopup(provider).then(function(){ toast("مرحباً — "+actorName()); }).catch(function(err){ $("loginMsg").innerHTML='<div class="note note-warn">الدخول بجوجل منفعش — جرّب تاني. ('+esc((err&&err.code)||"")+ ')</div>'; }); }); $("resetPass").addEventListener("click",function(){
     var email=$("loginEmail").value.trim();
     if(!email){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب إيميل الإدارة الأول وبعدين اضغط نسيت كلمة السر.</div>'; return; }
     state.auth.sendPasswordResetEmail(email).then(function(){
