@@ -68,7 +68,7 @@ nav.desk button.admin-btn:hover{background:var(--accent-dark);color:#fff}
 #mHomeBtn{border:1px solid var(--border);background:#fff;color:var(--navy)}
 #mHomeBtn.on{border-color:var(--accent);background:var(--surface-alt);color:var(--accent)}
 #mAdminBtn{border:1px solid var(--accent);background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff}
-main{padding:16px 0 168px} @media(max-width:639px){.back-row{display:none}}
+main.wrap{padding:16px 16px 190px} @media(min-width:640px){main.wrap{padding-bottom:72px}} @media(max-width:639px){.back-row{display:none}}
 @media(min-width:640px){main{padding-bottom:64px}}
 .back-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px;animation:rise .4s ease-out both}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:12px 22px;min-height:48px;font-weight:600;text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s}
@@ -132,7 +132,7 @@ label.fl>span{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
 .link-btn{border:0;background:transparent;color:var(--accent);font-weight:700;display:inline-flex;align-items:center;gap:6px;padding:8px 4px;font-size:14.5px}
 
 /* ===== عروض وباقات ===== */
-section.block{margin-top:34px;scroll-margin-top:110px}
+section.block{margin-top:34px;scroll-margin-top:150px}
 .pkg,.offer{padding:18px;display:flex;flex-direction:column;transition:transform .18s,box-shadow .18s,border-color .18s}
 .pkg{border-color:var(--accent-2);position:relative;overflow:hidden}
 .pkg::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:linear-gradient(90deg,var(--accent),var(--accent-2))}
