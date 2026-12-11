@@ -396,7 +396,7 @@ footer.site img{width:64px;height:64px;border-radius:50%;object-fit:cover;margin
 "use strict";
 /* إعدادات مزامنة Firebase — مشروع tabarak-lab (مضمّنة في الملف النهائي الجاهز للرفع) */
 var FIREBASE_CONFIG = {"apiKey":"AIzaSyBsmQi5HUC40-OAbc_umIMFkds_OPpJEkA","authDomain":"tabarak-lab.firebaseapp.com","projectId":"tabarak-lab","storageBucket":"tabarak-lab.firebasestorage.app","messagingSenderId":"886540009080","appId":"1:886540009080:web:a5af5f11a2d457f6a0778d"}; /*TABARAK_CONFIG*/
-var MANAGER_EMAIL = "marco1992x@gmail.com"; /*TABARAK_MANAGER*/
+var MANAGER_EMAIL = "marco1992x@gmail.com"; /*TABARAK_MANAGER*/ var TECHNICIAN_EMAIL = "marco1992x+technician@gmail.com";
 
 var DEFAULT_SETTINGS = {
   labName:"معمل تبارك للتحاليل الطبية", director:"دكتورة أسماء وجيه أحمد",
@@ -1822,6 +1822,7 @@ function loadCatalogAndSettings(){
 function isManager(){
   return !!(state.user&&MANAGER_EMAIL&&state.user.email===MANAGER_EMAIL);
 }
+function isAuthorized(){ return !!(state.user&&(state.user.email===MANAGER_EMAIL||state.user.email===TECHNICIAN_EMAIL)); }
 function actorName(){ return isManager()?"مديرة المعمل":"الفني"; }
 function logActivity(action,details){
   if(!state.db||!state.user) return;
@@ -1835,6 +1836,7 @@ function logActivity(action,details){
 function watchAuth(){
   if(!state.auth) return;
   state.auth.onAuthStateChanged(function(user){
+    if(user&&user.email!==MANAGER_EMAIL&&user.email!==TECHNICIAN_EMAIL){ state.auth.signOut(); state.user=null; toast("الحساب ده مش مصرّح له بدخول الإدارة"); render(); return; }
     state.user=user;
     if(user){ watchBookings(); watchBookingErrors(); }
     else {
@@ -2497,6 +2499,9 @@ var RULES_TEXT = [
 "    function isManager() {",
 "      return request.auth != null && request.auth.token.email == '"+MANAGER_EMAIL+"';",
 "    }",
+"    function isStaff() {",
+"      return request.auth != null && (request.auth.token.email == '"+MANAGER_EMAIL+"' || request.auth.token.email == '"+TECHNICIAN_EMAIL+"');",
+"    }",
 "    match /bookings/{code} {",
 "      allow get: if true;",
 "      allow create: if request.auth != null || (",
@@ -2507,7 +2512,7 @@ var RULES_TEXT = [
 "        && request.resource.data.total is number && request.resource.data.total >= 0 && request.resource.data.total <= 100000",
 "        && request.resource.data.status == 'جديد' && request.resource.data.result == ''",
 "        && request.resource.data.resultReady == false && request.resource.data.source == 'الموقع');",
-"      allow list, update: if request.auth != null;",
+"      allow list, update: if isStaff();",
 "      allow delete: if isManager();",
 "    }",
 "    match /catalog/{doc} {",
@@ -2522,11 +2527,11 @@ var RULES_TEXT = [
 "      allow create: if request.resource.data.keys().hasOnly(['name','phone','reason','code','source','createdAt'])",
 "        && request.resource.data.reason is string && request.resource.data.reason.size() <= 300",
 "        && request.resource.data.source == 'الموقع';",
-"      allow read: if request.auth != null;",
+"      allow read: if isStaff();",
 "      allow update, delete: if isManager();",
 "    }",
 "    match /activity/{doc} {",
-"      allow read, create: if request.auth != null;",
+"      allow read, create: if isStaff();",
 "      allow update, delete: if isManager();",
 "    }",
 "  }",
