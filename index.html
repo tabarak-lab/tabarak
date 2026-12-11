@@ -2118,6 +2118,20 @@ function bookingCard(b){
   html+='<div data-msg></div></article>';
   return html;
 }
+function valueField(ref,value,attrs,label,abn){
+  var opts=null, r=String(ref||"").trim();
+  if(r==="Negative") opts=["Negative","Positive"];
+  else if(r==="No Growth") opts=["No Growth","Growth"];
+  else if(r==="Absent") opts=["Absent","Present"];
+  else if(r==="Normal") opts=["Normal","Abnormal"];
+  if(!opts) return '<input class="field'+(abn?" abn":"")+'" '+attrs+' value="'+esc(value)+'" placeholder="القيمة" aria-label="'+esc(label)+'">';
+  var cur=String(value||"");
+  var all=[""].concat(opts); if(cur&&all.indexOf(cur)<0) all.push(cur);
+  return '<select class="field'+(abn?" abn":"")+'" '+attrs+' aria-label="'+esc(label)+'">'+all.map(function(o){
+    var txt=o===""?"اختر النتيجة":o==="Negative"?"Negative — سلبي":o==="Positive"?"Positive — إيجابي":o==="No Growth"?"No Growth — لا نمو":o==="Growth"?"Growth — يوجد نمو":o==="Absent"?"Absent — غير موجود":o==="Present"?"Present — موجود":o;
+    return '<option value="'+esc(o)+'"'+(o===cur?" selected":"")+">"+esc(txt)+"</option>";
+  }).join("")+"</select>";
+}
 function bookingDetailHtml(b){
   var items=resultItems(b), ready=hasResults(b);
   var html='<div style="border-top:1px solid var(--border);margin-top:14px;padding-top:14px">'+
@@ -2139,12 +2153,12 @@ function bookingDetailHtml(b){
         var sec=(c.section&&c.section!==lastSec)?'<p style="font-weight:700;color:var(--accent);font-size:13px;margin:10px 0 2px" dir="ltr">'+esc(c.section.toUpperCase())+"</p>":"";
         lastSec=c.section||lastSec;
         return sec+'<div class="comp-row"><span><span dir="ltr" style="font-weight:600">'+esc(c.name)+"</span><small>"+esc(c.unit||"")+(c.ref?" • Ref: "+esc(c.ref):"")+'</small></span>'+
-          '<input class="field'+(abn?" abn":"")+'" data-comp="'+idx+":"+ci+'" value="'+esc(c.value)+'" placeholder="القيمة" aria-label="قيمة '+esc(c.name)+'"></div>';
+          valueField(c.ref,c.value,'data-comp="'+idx+":"+ci+'"',"قيمة "+c.name,abn)+"</div>";
       }).join("");
     } else {
       var flag2=computeFlag(item.value,item.ref), abn2=flag2&&flag2!=="normal";
       inner='<div class="comp-row"><span><span dir="ltr" style="font-weight:600">'+esc(englishTitle(item.en))+"</span><small>"+esc(item.unit||"")+(item.ref?" • Ref: "+esc(item.ref):"")+'</small></span>'+
-        '<input class="field'+(abn2?" abn":"")+'" data-single="'+idx+'" value="'+esc(item.value)+'" placeholder="القيمة" aria-label="قيمة '+esc(item.ar)+'"></div>';
+        valueField(item.ref,item.value,'data-single="'+idx+'"',"قيمة "+item.ar,abn2)+"</div>";
     }
     return '<div class="result-box"><h4>'+esc(item.ar)+'</h4><p class="en">'+esc(item.en)+(item.section?" • "+esc(item.section):"")+"</p>"+inner+"</div>";
   }).join("")+"</div>";
