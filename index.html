@@ -2977,7 +2977,7 @@ var RULES_TEXT = [
 "    }",
 "    match /bookings/{code} {",
 "      allow get: if isStaff();",
-"      allow create: if request.auth != null || (",
+"      allow create: if isStaff() || (",
 "        request.resource.data.keys().hasOnly(['name','phone','type','address','date','notes','tests','total','discount','status','result','resultReady','source','createdAt'])",
 "        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80",
 "        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 15",
