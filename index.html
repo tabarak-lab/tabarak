@@ -1793,24 +1793,13 @@ function trackResult(){
     if(dl) dl.addEventListener("click",function(){ downloadResultPdf(code,b,dl); });
   }
   function notFound(){ box.innerHTML='<div class="note note-warn">مفيش حجز بالكود والموبايل دول. اتأكد من الكود والرقم أو كلّم المعمل على <span dir="ltr">'+esc(state.settings.phone)+"</span>.</div>"; }
-  function legacyFallback(){
-    /* TRANSITIONAL FALLBACK: يُحذف بعد ترحيل المديرة وإغلاق bookings get */
-    return state.db.collection("bookings").doc(code).get().then(function(snap){
-      if(!snap.exists){ notFound(); return; }
-      var b=snap.data();
-      if(normalizedPhone(b.phone)!==normalizedPhone(phone)){ notFound(); return; }
-      show(b);
-    });
-  }
   trackingHash(code,phone).then(function(hash){
     return state.db.collection("tracking").doc(hash).get();
   }).then(function(snap){
     if(snap.exists){ show(snap.data()); return; }
-    return legacyFallback();
-  }).catch(function(){
-    return legacyFallback().catch(function(err){
-      box.innerHTML='<div class="note note-warn">حصلت مشكلة في البحث ('+esc(err.message||err)+"). جرّب تاني أو كلّم المعمل.</div>";
-    });
+    notFound();
+  }).catch(function(err){
+    box.innerHTML='<div class="note note-warn">حصلت مشكلة في البحث ('+esc(err.message||err)+"). جرّب تاني أو كلّم المعمل.</div>";
   });
 }
 
@@ -1983,21 +1972,17 @@ function createBooking(doc,done,fail,attempt){
   function ok(){ if(settled) return; settled=true; clearTimeout(timer); writeTracking(code,doc).catch(function(){}); done(code); }
   function bad(err){
     if(settled) return;
-    if(err&&err.collision&&attempt<5){ clearTimeout(timer); createBooking(doc,done,fail,attempt+1); return; }
+    /* tx.create يفشل لو المستند موجود (already-exists)، وعند المريض غير المسجل قد يظهر permission-denied لأن الكتابة فوق موجود تُعامل update للطاقم فقط.
+       إعادة توليد الكود بعدد محاولات محدود، ثم المسار الاحتياطي عند الفشل الحقيقي. */
+    var collision=err&&(err.collision||String(err.code||"").indexOf("already-exists")>=0||String(err.code||"").indexOf("permission-denied")>=0);
+    if(collision&&attempt<4){ clearTimeout(timer); createBooking(doc,done,fail,attempt+1); return; }
     settled=true; clearTimeout(timer); fail(err);
   }
+  /* إنشاء فقط دون أي قراءة من bookings: نجاح الـtransaction هو تأكيد الكتابة في السيرفر */
   state.db.runTransaction(function(tx){
-    return tx.get(ref).then(function(snap){
-      if(snap.exists) throw {collision:true};
-      tx.set(ref,doc);
-    });
-  }).then(function(){
-    /* التأكيد للمريض بس بعد ما نتأكد إن الحجز اتكتب فعلاً في نفس مجموعة bookings اللي الإدارة بتقرأ منها */
-    return ref.get({source:"server"}).then(function(snap){
-      if(snap.exists) ok();
-      else { var e=new Error("الحجز متسجلش في قاعدة البيانات"); e.code="not-saved"; bad(e); }
-    }).catch(function(){ ok(); /* الكتابة نفسها اتأكدت من السيرفر، وقراءة التحقق فشلت بس */ });
-  }).catch(bad);
+    tx.create(ref,doc);
+    return Promise.resolve();
+  }).then(ok).catch(bad);
 }
 function logBookingError(d,err){
   var reason=bookingErrorReason(err);
@@ -2984,7 +2969,7 @@ var RULES_TEXT = [
 "      return request.auth != null && (request.auth.token.email == '"+MANAGER_EMAIL+"' || request.auth.token.email == '"+GOOGLE_MANAGER_EMAIL+"' || request.auth.token.email == '"+TECHNICIAN_EMAIL+"');",
 "    }",
 "    match /bookings/{code} {",
-"      allow get: if true;",
+"      allow get: if isStaff();",
 "      allow create: if request.auth != null || (",
 "        request.resource.data.keys().hasOnly(['name','phone','type','address','date','notes','tests','total','discount','status','result','resultReady','source','createdAt'])",
 "        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80",
