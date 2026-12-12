@@ -3457,31 +3457,31 @@ function downloadResultPdf(code,b,btn){
         y=pdfPatientCard(ctx,code,b,y);
         y=pdfTestBanner(ctx,item,index,items.length,y,!first);
         y=pdfTableHeader(ctx,y);
-        var bottom=PDF_H-230;
+        var bottom=PDF_H-230, compact=rows.length>12, baseRowH=compact?42:56, secRowH=compact?34:46;
         while(i<rows.length){
-          var row=rows[i], rowH=row.kind==="section"?46:56;
+          var row=rows[i], rowH=row.kind==="section"?secRowH:baseRowH, baseY=y+rowH-14;
           if(y+rowH>bottom) break;
           if(row.kind==="section"){
             ctx.fillStyle="#e9f1f8"; ctx.fillRect(PDF_M,y,PDF_W-PDF_M*2,rowH);
             ctx.direction="ltr"; ctx.textAlign="left"; ctx.fillStyle=C_NAVY; ctx.font=pdfFont(24,700);
-            ctx.fillText(row.label,PDF_M+24,y+32);
+            ctx.fillText(row.label,PDF_M+24,y+secRowH-10);
             ctx.direction="rtl";
           } else {
             var abn=row.flag&&row.flag!=="normal";
             if(abn&&row.flag!=="review"){ ctx.fillStyle=C_RED_BG; ctx.fillRect(PDF_M,y,PDF_W-PDF_M*2,rowH); }
             ctx.direction="ltr"; ctx.textAlign="left";
             ctx.fillStyle=C_INK; fitFont(ctx,row.name,470,26,600);
-            ctx.fillText(row.name,PDF_M+24,y+37);
+            ctx.fillText(row.name,PDF_M+24,baseY);
             ctx.fillStyle=abn?C_RED:C_INK; fitFont(ctx,String(row.value||"—"),150,28,700);
-            ctx.fillText(String(row.value||"—"),PDF_M+520,y+38);
+            ctx.fillText(String(row.value||"—"),PDF_M+520,baseY);
             if(abn){
               ctx.fillStyle=row.flag==="review"?"#92400e":C_RED; ctx.font=pdfFont(24,700);
-              ctx.fillText(row.flag==="high"?"H ↑":row.flag==="low"?"L ↓":row.flag==="review"?"Review":"*",PDF_M+680,y+38);
+              ctx.fillText(row.flag==="high"?"H ↑":row.flag==="low"?"L ↓":row.flag==="review"?"Review":"*",PDF_M+680,baseY);
             }
             ctx.fillStyle="#374151"; fitFont(ctx,row.unit||"",140,25,400);
-            ctx.fillText(row.unit||"",PDF_M+760,y+37);
+            ctx.fillText(row.unit||"",PDF_M+760,baseY);
             fitFont(ctx,row.ref||"",PDF_W-PDF_M*2-920-16,25,400);
-            ctx.fillText(row.ref||"",PDF_M+920,y+37);
+            ctx.fillText(row.ref||"",PDF_M+920,baseY);
             ctx.direction="rtl";
           }
           ctx.strokeStyle=C_BORDER; ctx.lineWidth=1;
@@ -3495,7 +3495,7 @@ function downloadResultPdf(code,b,btn){
     });
     if(pages.length){
       var last=pages[pages.length-1];
-      var sigNeed=280, footerTop=PDF_H-196;
+      var sigNeed=238, footerTop=PDF_H-196;
       if(Math.max(last.endY+30,PDF_H-470)+sigNeed>footerTop-12){
         var spg=pdfPage(logo), sy=spg.y;
         sy=pdfPatientCard(spg.ctx,code,b,sy);
