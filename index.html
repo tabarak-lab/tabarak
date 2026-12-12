@@ -1687,6 +1687,64 @@ function reportPreviewHtml(code,b){
     '<p style="color:var(--dim);font-size:12.5px;margin:12px 0 0" dir="ltr">Page '+(i+1)+" of "+items.length+" • NOT VALID FOR MEDICO LEGAL PURPOSE</p></div></div>";
   }).join("");
 }
+/* ===== أمان تتبع المريض (المرحلة 4) =====
+   مستند tracking/{sha256(code|normalizedPhone)} فيه بيانات المريض الآمنة فقط.
+   الفترة الانتقالية: لو مستند tracking مش موجود نقرأ bookings القديمة،
+   وبعد ترحيل المديرة وتأكيد محمد يُغلق الـ fallback وقاعدة bookings get. */
+function sha256Hex(text){
+  if(!(window.crypto&&crypto.subtle&&window.TextEncoder)) return Promise.reject(new Error("Web Crypto غير متاح"));
+  return crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)).then(function(buf){
+    return Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
+  });
+}
+function trackingHash(code,phone){ return sha256Hex(String(code||"").trim().toUpperCase()+"|"+normalizedPhone(phone)); }
+function safeTrackingDoc(code,b){
+  b=b||{};
+  var info=parsePatientNotes(b.notes||"");
+  var doc={code:String(code||b.code||""),name:String(b.name||""),status:String(b.status||"جديد"),
+    type:String(b.type||""),date:String(b.date||""),tests:Array.isArray(b.tests)?b.tests.slice(0,30):[],
+    result:String(b.result||""),resultData:Array.isArray(b.resultData)?b.resultData:[],
+    resultReady:!!b.resultReady,gender:String(b.gender||info.gender||""),age:String(b.age||info.age||""),
+    doctor:String(b.doctor||info.doctor||"")};
+  if(b.createdAt) doc.createdAt=b.createdAt;
+  if(window.firebase&&firebase.firestore&&firebase.firestore.FieldValue) doc.updatedAt=firebase.firestore.FieldValue.serverTimestamp();
+  return doc;
+}
+function writeTracking(code,b){
+  if(!state.db||!code||!b||!normalizedPhone(b.phone)) return Promise.resolve(false);
+  return trackingHash(code,b.phone).then(function(hash){
+    return state.db.collection("tracking").doc(hash).set(safeTrackingDoc(code,b));
+  }).then(function(){ return true; });
+}
+function deleteTracking(code,b){
+  if(!state.db||!code||!b||!normalizedPhone(b.phone)) return Promise.resolve(false);
+  return trackingHash(code,b.phone).then(function(hash){
+    return state.db.collection("tracking").doc(hash).delete();
+  }).then(function(){ return true; }).catch(function(){ return false; });
+}
+function migrateTracking(msgEl,btn){
+  if(!isManager()||!state.db) return;
+  btn.disabled=true; btn.textContent="جاري الترحيل…";
+  msgEl.innerHTML='<div class="note note-info">بنرحّل الحجوزات القديمة لمستندات تتبع آمنة…</div>';
+  state.db.collection("bookings").get().then(function(snap){
+    var docs=snap.docs, done=0, failed=0;
+    function next(i){
+      if(i>=docs.length){
+        btn.disabled=false; btn.textContent="ترحيل النتائج القديمة للأمان";
+        logActivity("ترحيل نتائج التتبع الآمن",done+" حجز");
+        msgEl.innerHTML='<div class="note '+(failed?"note-warn":"note-ok")+'">خلص الترحيل: اترحّل '+done+' حجز من '+docs.length+(failed?"، وفشل "+failed+" (غالباً من غير موبايل صحيح)":"")+'. دلوقتي بلّغنا عشان نقفل الوصول القديم.</div>';
+        return;
+      }
+      var d=docs[i], b=d.data(); b.code=d.id;
+      writeTracking(d.id,b).then(function(ok){ if(ok) done++; else failed++; next(i+1); })
+        .catch(function(){ failed++; next(i+1); });
+    }
+    next(0);
+  }).catch(function(err){
+    btn.disabled=false; btn.textContent="ترحيل النتائج القديمة للأمان";
+    msgEl.innerHTML='<div class="note note-warn">الترحيل منفعش ('+esc(err.message||err)+').</div>';
+  });
+}
 function trackResult(){
   var code=$("trCode").value.trim().toUpperCase().replace(/\s+/g,""), phone=$("trPhone").value.trim(), box=$("trackResult");
   if(/^TAB[A-Z0-9]{8}$/.test(code)) code="TAB-"+code.slice(3);
@@ -1697,11 +1755,8 @@ function trackResult(){
     return;
   }
   box.innerHTML='<div class="note note-info">جاري البحث عن حجزك…</div>';
-  state.db.collection("bookings").doc(code).get().then(function(snap){
-    if(!snap.exists){ box.innerHTML='<div class="note note-warn">مفيش حجز بالكود ده. اتأكد من الكود أو كلّم المعمل على <span dir="ltr">'+esc(state.settings.phone)+"</span>.</div>"; return; }
-    var b=snap.data();
-    if(normalizedPhone(b.phone)!==normalizedPhone(phone)){ box.innerHTML='<div class="note note-warn">رقم الموبايل مش مطابق لرقم الحجز. ادخل نفس الرقم اللي حجزت بيه.</div>'; return; }
-    var ready=!!b.resultReady&&hasResults(b);
+  function show(b){
+      var ready=!!b.resultReady&&hasResults(b);
     var steps=["جديد","تم التأكيد","تم سحب العينة","قيد التحليل","النتيجة جاهزة","تم التسليم"];
     var cur=steps.indexOf(b.status||"جديد");
     var html='<div style="margin-top:16px"><p style="margin:0"><b style="font-size:17px;color:var(--navy)">'+esc(b.name)+'</b> '+statusBadge(b.status||"جديد")+"</p>"+
@@ -1723,10 +1778,29 @@ function trackResult(){
     box.innerHTML=html;
     var dl=$("dlPdf");
     if(dl) dl.addEventListener("click",function(){ downloadResultPdf(code,b,dl); });
-  }).catch(function(err){
-    box.innerHTML='<div class="note note-warn">حصلت مشكلة في البحث ('+esc(err.message||err)+"). جرّب تاني أو كلّم المعمل.</div>";
+  }
+  function notFound(){ box.innerHTML='<div class="note note-warn">مفيش حجز بالكود والموبايل دول. اتأكد من الكود والرقم أو كلّم المعمل على <span dir="ltr">'+esc(state.settings.phone)+"</span>.</div>"; }
+  function legacyFallback(){
+    /* TRANSITIONAL FALLBACK: يُحذف بعد ترحيل المديرة وإغلاق bookings get */
+    return state.db.collection("bookings").doc(code).get().then(function(snap){
+      if(!snap.exists){ notFound(); return; }
+      var b=snap.data();
+      if(normalizedPhone(b.phone)!==normalizedPhone(phone)){ notFound(); return; }
+      show(b);
+    });
+  }
+  trackingHash(code,phone).then(function(hash){
+    return state.db.collection("tracking").doc(hash).get();
+  }).then(function(snap){
+    if(snap.exists){ show(snap.data()); return; }
+    return legacyFallback();
+  }).catch(function(){
+    return legacyFallback().catch(function(err){
+      box.innerHTML='<div class="note note-warn">حصلت مشكلة في البحث ('+esc(err.message||err)+"). جرّب تاني أو كلّم المعمل.</div>";
+    });
   });
 }
+
 </script>
 <script>
 "use strict";
@@ -1893,7 +1967,7 @@ function createBooking(doc,done,fail,attempt){
     if(settled) return; settled=true;
     var e=new Error("انتهت مهلة إرسال الحجز"); e.code="timeout"; fail(e);
   },20000);
-  function ok(){ if(settled) return; settled=true; clearTimeout(timer); done(code); }
+  function ok(){ if(settled) return; settled=true; clearTimeout(timer); writeTracking(code,doc).catch(function(){}); done(code); }
   function bad(err){
     if(settled) return;
     if(err&&err.collision&&attempt<5){ clearTimeout(timer); createBooking(doc,done,fail,attempt+1); return; }
@@ -2190,7 +2264,11 @@ function renderLogin(area){
     '<label class="fl"><span>الكود</span><input class="field" id="loginCode" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••" style="direction:ltr;text-align:center;font-size:22px;letter-spacing:4px"></label></div>'+
     '<div id="loginMsg"></div>'+
     '<button type="button" class="btn btn-primary" id="loginBtn" style="width:100%;padding:14px;font-size:17px">'+icon("key")+'دخول لوحة الإدارة</button>'+
-'<button type="button" class="btn btn-primary" id="googleLogin" style="width:100%;margin-top:12px">الدخول بجوجل — للمديرة</button></div>';
+'<button type="button" class="btn btn-primary" id="googleLogin" style="width:100%;margin-top:12px">الدخول بجوجل — للمديرة</button>'+
+    '<p style="color:var(--dim);font-size:14px;margin:18px 0 8px">أو دخول أقوى بالإيميل وكلمة السر (بعد ما تغيّر كلمة سر حسابك من «حسابي» جوه الإدارة):</p>'+
+    '<div style="text-align:start"><label class="fl"><span>الإيميل</span><input class="field" id="loginEmail" type="email" autocomplete="username" dir="ltr" style="text-align:left"></label>'+
+    '<label class="fl"><span>كلمة السر</span><input class="field" id="loginPass" type="password" autocomplete="current-password" dir="ltr" style="text-align:left"></label></div>'+
+    '<button type="button" class="btn btn-ghost" id="emailLogin" style="width:100%">دخول بالإيميل وكلمة السر</button></div>';
   function doLogin(){
     var code=$("loginCode").value.trim();
     if(!code){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب الكود.</div>'; return; }
@@ -2210,6 +2288,14 @@ function renderLogin(area){
   }
   $("loginBtn").addEventListener("click",doLogin);
   $("loginCode").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
+  $("emailLogin").addEventListener("click",function(){
+    var email=$("loginEmail").value.trim(), pass=$("loginPass").value;
+    if(!email||!pass){ $("loginMsg").innerHTML='<div class="note note-warn">اكتب الإيميل وكلمة السر.</div>'; return; }
+    var b2=this; b2.disabled=true; b2.textContent="جاري الدخول…";
+    state.auth.signInWithEmailAndPassword(email,pass).then(function(){ toast("مرحباً — "+actorName()); })
+    .catch(function(){ b2.disabled=false; b2.textContent="دخول بالإيميل وكلمة السر";
+      $("loginMsg").innerHTML='<div class="note note-warn">الإيميل أو كلمة السر غلط، أو الحساب مش مصرّح له.</div>'; });
+  });
   $("googleLogin").addEventListener("click",function(){ var provider=new firebase.auth.GoogleAuthProvider(); provider.setCustomParameters({prompt:"select_account"}); state.auth.signInWithPopup(provider).then(function(){ toast("مرحباً — "+actorName()); }).catch(function(err){ $("loginMsg").innerHTML='<div class="note note-warn">الدخول بجوجل منفعش — جرّب تاني. ('+esc((err&&err.code)||"")+ ')</div>'; }); });
 }
 function adminTabs(){
@@ -2223,10 +2309,11 @@ function adminTabs(){
     ["reports","التقارير المالية","chart",0],
     ["guide","دليل المعمل الداخلي","book",0],
     ["activity","سجل النشاط","list",0],
-    ["settings","الإعدادات والمستخدمون","gear",0]
+    ["settings","الإعدادات والمستخدمون","gear",0],
+    ["account","حسابي","key",0]
   ];
   if(isManager()) return all;
-  return all.filter(function(t){ return ["dashboard","bookings","patients","guide"].indexOf(t[0])>=0; });
+  return all.filter(function(t){ return ["dashboard","bookings","patients","guide","account"].indexOf(t[0])>=0; });
 }
 function adminSyncBanner(){
   var rows=[];
@@ -2270,6 +2357,7 @@ function renderDashboard(area){
   else if(state.adminTab==="reports") renderReportsTab(body);
   else if(state.adminTab==="guide") renderInternalGuide(body);
   else if(state.adminTab==="activity") renderActivityTab(body);
+  else if(state.adminTab==="account") renderAccountTab(body);
   else renderSettingsTab(body);
 }
 function renderDashTab(body){
@@ -2428,7 +2516,9 @@ function bindBookingCards(container){
     var del=card.querySelector("[data-delete]");
     if(del) del.addEventListener("click",function(){
       if(del.textContent.indexOf("متأكد")<0){ del.textContent="متأكد؟ اضغط تاني للحذف"; return; }
-      state.db.collection("bookings").doc(code).delete().then(function(){
+      deleteTracking(code,b).then(function(){
+        return state.db.collection("bookings").doc(code).delete();
+      }).then(function(){
         logActivity("حذف حجز",b.name+" — "+code); toast("اتحذف الحجز");
       });
     });
@@ -2500,8 +2590,13 @@ function bindBookingCards(container){
       }
       save.disabled=true; save.textContent="جاري الحفظ…";
       state.db.collection("bookings").doc(code).update(update).then(function(){
-        logActivity(ready?"إدخال نتائج":"تحديث حالة عينة",b.name+" — "+code+" — "+status);
-        toast(ready?"اتحفظت النتائج — والمريض يقدر يشوفها دلوقتي بكوده":"اتحفظت حالة العينة");
+        var merged=Object.assign({},b,update);
+        return writeTracking(code,merged).then(function(){
+          logActivity(ready?"إدخال نتائج":"تحديث حالة عينة",b.name+" — "+code+" — "+status);
+          toast(ready?"اتحفظت النتائج — والمريض يقدر يشوفها دلوقتي بكوده وموبايله":"اتحفظت حالة العينة");
+        }).catch(function(){
+          toast("اتحفظ الحجز، بس نسخة التتبع الآمنة ما اتحدثتش — جرّب حفظ تاني");
+        });
       }).catch(function(err){
         save.disabled=false; save.innerHTML=icon("check")+"حفظ الحالة والنتائج";
         card.querySelector("[data-msg]").innerHTML='<div class="note note-warn">الحفظ منفعش ('+esc(err.message||err)+")</div>";
@@ -2886,6 +2981,17 @@ var RULES_TEXT = [
 "      allow list, update: if isStaff();",
 "      allow delete: if isManager();",
 "    }",
+"    match /tracking/{hash} {",
+    "      allow get: if true;",
+    "      allow list: if false;",
+    "      allow create: if isStaff() || (",
+    "        request.resource.data.keys().hasOnly(['code','name','status','type','date','tests','result','resultData','resultReady','gender','age','doctor','createdAt','updatedAt'])",
+    "        && request.resource.data.status == 'جديد' && request.resource.data.result == ''",
+    "        && request.resource.data.resultReady == false",
+    "        && request.resource.data.tests is list && request.resource.data.tests.size() <= 30);",
+    "      allow update: if isStaff();",
+    "      allow delete: if isManager();",
+    "    }",
 "    match /catalog/{doc} {",
 "      allow read: if true;",
 "      allow write: if isManager();",
@@ -2908,6 +3014,38 @@ var RULES_TEXT = [
 "  }",
 "}"
 ].join("\n");
+function renderAccountTab(body){
+  var u=state.user||{};
+  body.innerHTML='<h2 style="font-size:24px">حسابي</h2>'+
+  '<div class="card" style="padding:20px;margin-top:16px;max-width:560px"><h3 style="font-size:18px">تغيير كلمة سر حسابي</h3>'+
+  '<p style="color:var(--dim);font-size:14.5px;line-height:1.8">مسجّل كـ <span dir="ltr">'+esc(u.email||"")+'</span>. اختر كلمة سر قوية (12 حرف على الأقل، حروف وأرقام ورمز). <b>بعد تغيير كلمة السر، الكود الرقمي لن يعمل لهذا الحساب</b> — الدخول بعدها بالإيميل وكلمة السر الجديدة'+(isManager()?" أو بجوجل":"")+'.</p>'+
+  '<label class="fl"><span>كلمة السر الحالية (لو طلبها النظام)</span><input class="field" id="curPass" type="password" autocomplete="current-password" dir="ltr" style="text-align:left"></label>'+
+  '<label class="fl"><span>كلمة السر الجديدة</span><input class="field" id="newPass" type="password" autocomplete="new-password" dir="ltr" style="text-align:left"></label>'+
+  '<label class="fl"><span>تأكيد كلمة السر الجديدة</span><input class="field" id="newPass2" type="password" autocomplete="new-password" dir="ltr" style="text-align:left"></label>'+
+  '<div id="passMsg"></div><button type="button" class="btn btn-primary" id="changePass">تغيير كلمة السر</button></div>';
+  $("changePass").addEventListener("click",function(){
+    var btn=this, cur=$("curPass").value, np=$("newPass").value, np2=$("newPass2").value, msg=$("passMsg");
+    if(np.length<12||!/[A-Za-z]/.test(np)||!/\d/.test(np)){ msg.innerHTML='<div class="note note-warn">كلمة السر لازم 12 حرف على الأقل وفيها حروف وأرقام.</div>'; return; }
+    if(np!==np2){ msg.innerHTML='<div class="note note-warn">تأكيد كلمة السر مش مطابق.</div>'; return; }
+    btn.disabled=true; btn.textContent="جاري التغيير…";
+    function doUpdate(){ return state.auth.currentUser.updatePassword(np); }
+    doUpdate().catch(function(err){
+      if(err&&err.code==="auth/requires-recent-login"){
+        if(!cur) throw new Error("اكتب كلمة السر الحالية في الخانة الأولى وحاول تاني، أو سجّل خروج ودخول من جديد ثم غيّرها فوراً.");
+        var cred=firebase.auth.EmailAuthProvider.credential(state.auth.currentUser.email,cur);
+        return state.auth.currentUser.reauthenticateWithCredential(cred).then(doUpdate);
+      }
+      throw err;
+    }).then(function(){
+      btn.disabled=false; btn.textContent="تغيير كلمة السر";
+      logActivity("تغيير كلمة سر الحساب","");
+      msg.innerHTML='<div class="note note-ok">اتغيّرت كلمة السر. من دلوقتي ادخل بالإيميل وكلمة السر الجديدة — الكود الرقمي مش هيشتغل للحساب ده.</div>';
+    }).catch(function(err){
+      btn.disabled=false; btn.textContent="تغيير كلمة السر";
+      msg.innerHTML='<div class="note note-warn">التغيير منفعش: '+esc((err&&err.message)||err)+'</div>';
+    });
+  });
+}
 function renderSettingsTab(body){
   var s=state.settings;
   body.innerHTML='<h2 style="font-size:24px">الإعدادات والمستخدمون</h2>'+
@@ -2937,6 +3075,10 @@ function renderSettingsTab(body){
   '<p style="color:var(--dim);font-size:14.5px;line-height:1.8;margin:8px 0">حسابات الدخول بتتعمل من Firebase Authentication (إيميل وباسورد لكل واحد). ولفرض الصلاحيات من قاعدة البيانات نفسها، انشر القواعد المحدّثة اللي تحت مرة واحدة في Firestore ← Rules ← Publish — هي اللي بتسمح للمريض يحجز من غير تسجيل دخول، وبتسجّل للإدارة سبب أي حجز موصلش أونلاين.</p>'+
   '<textarea class="field codebox" id="rulesBox" readonly>'+esc(RULES_TEXT)+"</textarea>"+
   '<button type="button" class="btn btn-ghost btn-sm" id="copyRules" style="margin-top:10px">'+icon("copy")+'نسخ القواعد</button></div>'+
+  '<div class="card" style="padding:20px"><h3 style="font-size:18px;display:flex;align-items:center;gap:8px">'+icon("shield")+'أمان نتائج المرضى</h3>'+
+  '<p style="color:var(--dim);font-size:14.5px;line-height:1.8;margin:8px 0">الزرار ده بينشئ نسخة تتبع آمنة لكل الحجوزات القديمة (من غير ملاحظات داخلية أو بيانات مالية)، عشان المريض يشوف نتيجته بالكود والموبايل بس. آمن يتضغط أكتر من مرة. بعد ما يخلص، بلّغنا عشان نقفل الوصول القديم نهائياً.</p>'+
+  '<button type="button" class="btn btn-primary" id="migrateTracking">ترحيل النتائج القديمة للأمان</button>'+
+  '<div id="migrateMsg"></div></div>'+
   '<div class="card" style="padding:20px"><h3 style="font-size:18px">المزامنة والملف النهائي</h3>'+
   '<p style="color:var(--dim);font-size:14.5px;line-height:1.8;margin:8px 0">نفس رابط الموقع على كمبيوتر المعمل وكمبيوتر البيت والموبايل — الحجوزات والنتائج والأسعار متزامنة لحظياً عبر Firebase (مشروع <span class="mono">tabarak-lab</span>). الملف النهائي ملف واحد جاهز للرفع على Vercel أو Cloudflare، بالإعدادات واللوجو والبانر جواه.</p>'+
   '<button type="button" class="btn btn-primary" id="dlFinal">'+icon("download")+'تنزيل النسخة النهائية (ملف واحد)</button>'+
@@ -2973,6 +3115,7 @@ function renderSettingsTab(body){
     });
   });
   $("copyRules").addEventListener("click",function(){ copyText(RULES_TEXT,this); });
+  $("migrateTracking").addEventListener("click",function(){ migrateTracking($("migrateMsg"),this); });
   $("dlFinal").addEventListener("click",function(){ downloadFinal($("finalMsg")); });
 }
 function downloadFinal(msg){
