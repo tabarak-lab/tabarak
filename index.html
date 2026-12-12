@@ -1972,17 +1972,24 @@ function createBooking(doc,done,fail,attempt){
   function ok(){ if(settled) return; settled=true; clearTimeout(timer); writeTracking(code,doc).catch(function(){}); done(code); }
   function bad(err){
     if(settled) return;
-    /* tx.create يفشل لو المستند موجود (already-exists)، وعند المريض غير المسجل قد يظهر permission-denied لأن الكتابة فوق موجود تُعامل update للطاقم فقط.
+    /* الكتابة فوق مستند موجود تفشل للمريض (permission-denied) أو collision للطاقم، وعند المريض غير المسجل قد يظهر permission-denied لأن الكتابة فوق موجود تُعامل update للطاقم فقط.
        إعادة توليد الكود بعدد محاولات محدود، ثم المسار الاحتياطي عند الفشل الحقيقي. */
     var collision=err&&(err.collision||String(err.code||"").indexOf("already-exists")>=0||String(err.code||"").indexOf("permission-denied")>=0);
     if(collision&&attempt<4){ clearTimeout(timer); createBooking(doc,done,fail,attempt+1); return; }
     settled=true; clearTimeout(timer); fail(err);
   }
-  /* إنشاء فقط دون أي قراءة من bookings: نجاح الـtransaction هو تأكيد الكتابة في السيرفر */
-  state.db.runTransaction(function(tx){
-    tx.create(ref,doc);
-    return Promise.resolve();
-  }).then(ok).catch(bad);
+  /* إنشاء دون قراءة للمريض: set على مستند موجود تُعامل update (للطاقم فقط في القواعد) فتُرفض للمريض ويُعاد توليد الكود.
+     للطاقم المسجل: فحص وجود داخل transaction حتى لا يُكتب فوق حجز قائم. */
+  if(state.user){
+    state.db.runTransaction(function(tx){
+      return tx.get(ref).then(function(snap){
+        if(snap.exists){ var e=new Error("collision"); e.collision=true; throw e; }
+        tx.set(ref,doc);
+      });
+    }).then(ok).catch(bad);
+  } else {
+    ref.set(doc).then(ok).catch(bad);
+  }
 }
 function logBookingError(d,err){
   var reason=bookingErrorReason(err);
