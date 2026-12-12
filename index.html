@@ -1524,12 +1524,12 @@ function resultItems(b){
     var r=saved[t.en]||{};
     var comps=(t.components||[]).map(function(c,i){
       var sc=(r.components||[]).filter(function(x){return x.name===c.name;})[0]||(r.components||[])[i]||{};
-      return {section:c.section||"",name:c.name,unit:c.unit||sc.unit||"",
-        ref:c.refRange||c.ref||sc.ref||"",value:sc.value||"",manualFlag:sc.manualFlag||""};
+      return {section:sc.section||c.section||"",name:c.name,unit:sc.unit!=null&&sc.unit!==""?sc.unit:(c.unit||""),
+        ref:sc.ref!=null&&sc.ref!==""?sc.ref:(c.refRange||c.ref||""),value:sc.value||"",manualFlag:sc.manualFlag||""};
     });
     if(!comps.length && Array.isArray(r.components)) comps=r.components;
-    return {en:t.en,ar:t.ar,section:t.section||r.section||"",unit:t.unit||r.unit||"",
-      ref:t.ref||r.ref||"",value:r.value||"",manualFlag:r.manualFlag||"",components:comps};
+    return {en:t.en,ar:t.ar,section:r.section||t.section||"",unit:r.unit!=null&&r.unit!==""?r.unit:(t.unit||""),
+      ref:r.ref!=null&&r.ref!==""?r.ref:(t.ref||""),value:r.value||"",manualFlag:r.manualFlag||"",components:comps};
   });
 }
 function hasResults(b){
@@ -1584,6 +1584,19 @@ function parseReference(ref){
   return {kind:"text",text:raw,display:raw};
 }
 function refNeedsGender(ref){ var p=parseReference(ref); return p.kind==="sex"||!!p.maleOnly; }
+function refNeedsAge(ref){ var p=parseReference(ref); return p.kind==="sex"||p.kind==="range"||p.kind==="lt"||p.kind==="gt"; }
+function resultSaveBlock(items,genderVal,ageVal){
+  var needsGender=false, needsAge=false;
+  (items||[]).forEach(function(it){
+    if(String(it.value||"").trim()){ if(refNeedsGender(it.ref)) needsGender=true; if(refNeedsAge(it.ref)) needsAge=true; }
+    (it.components||[]).forEach(function(c){
+      if(String(c.value||"").trim()){ if(refNeedsGender(c.ref)) needsGender=true; if(refNeedsAge(c.ref)) needsAge=true; }
+    });
+  });
+  if(needsGender&&!genderVal) return "gender";
+  if(needsAge&&(ageVal==null||String(ageVal).trim()===""||isNaN(Number(ageVal)))) return "age";
+  return "";
+}
 function patientInfo(b){
   b=b||{};
   var notes=String(b.notes||"");
@@ -2540,13 +2553,15 @@ function bindBookingCards(container){
       var items=collectResultData(card,b);
       var genderEl=card.querySelector("[data-gender]"), ageEl=card.querySelector("[data-age]");
       var genderVal=genderEl?genderEl.value:"", ageVal=ageEl?digits(ageEl.value):"";
-      var needsGender=items.some(function(it){
-        if(String(it.value||"").trim()&&refNeedsGender(it.ref)) return true;
-        return it.components.some(function(c){return String(c.value||"").trim()&&refNeedsGender(c.ref);});
-      });
-      if(needsGender&&!genderVal){
+      var saveBlock=resultSaveBlock(items,genderVal,ageVal);
+      if(saveBlock==="gender"){
         card.querySelector("[data-msg]").innerHTML='<div class="note note-warn">حدد نوع المريض (ذكر/أنثى) قبل حفظ النتيجة، لأن فيها قيماً مرجعية مختلفة بين الرجال والسيدات.</div>';
         if(genderEl) genderEl.focus();
+        return;
+      }
+      if(saveBlock==="age"){
+        card.querySelector("[data-msg]").innerHTML='<div class="note note-warn">ادخل سن المريض قبل حفظ النتيجة، لأن فيها قيماً مرجعية رقمية ومديات الأطفال مختلفة عن البالغين.</div>';
+        if(ageEl) ageEl.focus();
         return;
       }
       var patient={gender:genderVal==="ذكر"?"M":genderVal==="أنثى"?"F":"",age:ageVal?Number(ageVal):null};
@@ -3257,7 +3272,11 @@ function pdfPage(logo){
   return {canvas:canvas,ctx:ctx,y:headerH+26};
 }
 function pdfPatientCard(ctx,code,b,y){
-  var p=parsePatientNotes(b.notes), cardH=168;
+  var pn=parsePatientNotes(b.notes), cardH=168;
+  var p={gender:(b.gender!=null&&String(b.gender).trim()!==""?String(b.gender).trim():pn.gender),
+    age:(b.age!=null&&String(b.age).trim()!==""?String(b.age).trim():pn.age),
+    doctor:(b.doctor!=null&&String(b.doctor).trim()!==""?String(b.doctor).trim():pn.doctor)};
+  p.gender=p.gender==="M"?"ذكر":p.gender==="F"?"أنثى":p.gender;
   ctx.fillStyle="#f4f8fb"; rr(ctx,PDF_M,y,PDF_W-PDF_M*2,cardH,16); ctx.fill();
   ctx.strokeStyle=C_BORDER; ctx.lineWidth=2; ctx.stroke();
   var col2=512, col3=952;
